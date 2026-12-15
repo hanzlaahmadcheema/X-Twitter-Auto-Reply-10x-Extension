@@ -87,7 +87,7 @@ document.addEventListener("DOMContentLoaded", () => {
     personalityProfile: "",
     personalityLastUpdated: "",
     textLang: "auto",
-    speechLang: "en-US",
+    speechLang: "ur-PK",
     setupComplete: false
   };
 
@@ -626,7 +626,7 @@ document.addEventListener("DOMContentLoaded", () => {
       
       customPersonaInput.value = state.customPersona || "";
       if (textLangSelect) textLangSelect.value = state.textLang || "auto";
-      if (speechLangSelect) speechLangSelect.value = state.speechLang || "en-US";
+      if (speechLangSelect) speechLangSelect.value = state.speechLang || "ur-PK";
       
       const personalityProfileInput = document.getElementById("personalityProfile");
       const personalityLastUpdatedEl = document.getElementById("personalityLastUpdated");

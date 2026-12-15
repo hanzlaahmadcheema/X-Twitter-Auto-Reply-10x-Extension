@@ -1681,6 +1681,14 @@ async function appendToneSelector(toolbar) {
 
     const port = chrome.runtime.connect({ name: "replyStreaming" });
 
+    port.onDisconnect.addListener(() => {
+      if (!isGenerating) return;
+      isGenerating = false;
+      generateButton.disabled = false;
+      generateButton.textContent = "Generate";
+      showCleanErrorBanner(chrome.runtime.lastError?.message || "Generation connection closed. Please try again.");
+    });
+
     port.onMessage.addListener((response) => {
       if (response.error) {
         isGenerating = false;
@@ -1688,9 +1696,6 @@ async function appendToneSelector(toolbar) {
         generateButton.textContent = "Generate";
         showCleanErrorBanner(response.error);
         port.disconnect();
-      } else if (response.chunk) {
-        // We no longer insert chunks to avoid doubling issues on Twitter's complex editor.
-        // The final text will be inserted in the 'done' block.
       } else if (response.done) {
         isGenerating = false;
         generateButton.disabled = false;

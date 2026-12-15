@@ -283,7 +283,7 @@ chrome.runtime.onConnect.addListener((port) => {
       }
       chrome.storage.local.get(["activationToken"], async (localData) => {
         if (!localData.activationToken || !(await verifyJWT(localData.activationToken))) {
-          port.postMessage({ chunk: "\n\n[License Not Activated. Please activate via the extension popup.]", fullReply: "", done: true });
+          port.postMessage({ error: "License not activated. Please activate via the extension popup." });
           return;
         }
         chrome.storage.sync.get(

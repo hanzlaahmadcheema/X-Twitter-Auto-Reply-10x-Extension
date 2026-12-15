@@ -84,3 +84,42 @@ test('copy text lookup supports both post layouts', () => {
   assert.equal(c.getPostTextElement({querySelector: selector => selector.includes('tweetText') ? legacyText : null}), legacyText);
   assert.equal(c.getPostTextElement({querySelector: selector => selector.includes('[lang]') ? modernText : null}), modernText);
 });
+function streamingHarness() {
+  const listeners = {};
+  const c = vm.createContext({
+    isGenerating: true,
+    generateButton: { disabled: true, textContent: 'Thinking...', style: {} },
+    chrome: { runtime: {} },
+    storageCache: { get: () => '#1da1f2' },
+    showCleanErrorBanner: message => { c.error = message; },
+    insertStreamingChunk: (chunk, reply) => { c.reply = reply; },
+    port: {
+      onMessage: { addListener: fn => { listeners.message = fn; } },
+      onDisconnect: { addListener: fn => { listeners.disconnect = fn; } },
+      disconnect: () => { c.disconnected = true; }
+    }
+  });
+  vm.runInContext(section('    port.onDisconnect.addListener', '    port.postMessage({'), c);
+  return { c, listeners };
+}
+test('terminal stream response is handled even when it also contains a chunk', () => {
+  const {c, listeners} = streamingHarness();
+  listeners.message({chunk:'last chunk', done:true, fullReply:'complete reply'});
+  assert.equal(c.reply, 'complete reply');
+  assert.equal(c.isGenerating, false);
+  assert.equal(c.generateButton.disabled, false);
+  assert.equal(c.disconnected, true);
+});
+test('generation errors reset the control and show the reason', () => {
+  const {c, listeners} = streamingHarness();
+  listeners.message({error:'License not activated'});
+  assert.equal(c.error, 'License not activated');
+  assert.equal(c.generateButton.disabled, false);
+  assert.equal(c.isGenerating, false);
+});
+test('unexpected port closure releases the generate control', () => {
+  const {c, listeners} = streamingHarness();
+  listeners.disconnect();
+  assert.equal(c.generateButton.disabled, false);
+  assert.match(c.error, /connection closed/);
+});
