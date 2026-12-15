@@ -2,6 +2,12 @@
 
 This Chrome extension helps users efficiently engage on Twitter with customizable features like auto-reply generation, alarm notifications, and more. Stay active, organized, and productive with ease!
 
+## Browser support
+
+ReplyX targets **Google Chrome and Brave**. In either browser, open `chrome://extensions/`, enable Developer mode, choose **Load unpacked**, and select the `chrome-extension` folder. Reload the extension and the X tab after updating local files. Configure an AI provider separately in each browser; browser storage does not share the API key. Brave voice input uses audio recording and provider transcription for Urdu dictation. The microphone writes the transcription into the reply composer; **Generate** is a separate action. Nothing is posted until you click X's **Reply** button.
+
+Firefox, Safari, and other browsers are not validated by this project.
+
 ---
 
 ## 📹 Demo Video

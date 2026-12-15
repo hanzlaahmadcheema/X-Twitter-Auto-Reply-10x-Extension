@@ -6,6 +6,15 @@ function log(...args) {
   if (DEBUG) console.log(...args);
 }
 
+function getGroqSpeechSettings(lang) {
+  const language = lang?.split("-")[0].toLowerCase() || "";
+  return {
+    language,
+    model: language === "ur" ? "whisper-large-v3" : "whisper-large-v3-turbo",
+    prompt: language === "ur" ? "یہ اردو گفتگو ہے۔ اردو رسم الخط میں بولے گئے الفاظ لکھیں۔" : ""
+  };
+}
+
 const CONFIG = {
   DEFAULT_MODEL: "gemini-3.8-flash",
   GEMINI_BASE_URL: "https://generativelanguage.googleapis.com/v1beta/models/",
@@ -283,7 +292,7 @@ chrome.runtime.onConnect.addListener((port) => {
       }
       chrome.storage.local.get(["activationToken"], async (localData) => {
         if (!localData.activationToken || !(await verifyJWT(localData.activationToken))) {
-          port.postMessage({ chunk: "\n\n[License Not Activated. Please activate via the extension popup.]", fullReply: "", done: true });
+          port.postMessage({ error: "License not activated. Please activate via the extension popup." });
           return;
         }
         chrome.storage.sync.get(
@@ -533,10 +542,10 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
           const audioBlob = new Blob([bytes], { type: cleanMime });
           const formData = new FormData();
           formData.append("file", audioBlob, "audio.webm");
-          formData.append("model", "whisper-large-v3-turbo");
-          if (message.lang) {
-            formData.append("language", message.lang.split("-")[0]);
-          }
+          const speechSettings = getGroqSpeechSettings(message.lang);
+          formData.append("model", speechSettings.model);
+          if (speechSettings.language) formData.append("language", speechSettings.language);
+          if (speechSettings.prompt) formData.append("prompt", speechSettings.prompt);
 
           const res = await fetch("https://api.groq.com/openai/v1/audio/transcriptions", {
             method: "POST",
@@ -611,7 +620,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         // Neither Groq, Gemini, nor OpenAI key found
         sendResponse({
           success: false,
-          error: "Brave blocks Google's Web Speech API. Please add a free Groq or Gemini API key in extension settings for voice transcription!"
+          error: "Voice transcription needs a configured Groq, Gemini, or OpenAI API key. Open ReplyX settings and add a key for one of these providers."
         });
       } catch (err) {
         console.error("Transcribe audio error:", err);
