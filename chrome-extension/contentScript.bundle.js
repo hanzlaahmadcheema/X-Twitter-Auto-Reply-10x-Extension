@@ -179,6 +179,10 @@ const storageCache = new StorageCache();
 // Regex pattern cached at module level for performance
 const DASH_REPLACEMENT_REGEX = /\bDash\b|ڈیش/g;
 
+function isExpectedSpeechScript(text, lang) {
+  return !lang?.toLowerCase().startsWith('ur') || /[\u0621-\u064A\u0671-\u06D3]/u.test(text);
+}
+
 // Speech Recognition Manager with Brave AI Fallback & 3s Silence Auto-Stop (Singleton)
 class SpeechRecognitionManager {
   constructor() {
@@ -237,6 +241,11 @@ class SpeechRecognitionManager {
 
       let speechResult = event.results[0][0].transcript;
       speechResult = speechResult.replace(DASH_REPLACEMENT_REGEX, "۔");
+
+      if (!isExpectedSpeechScript(speechResult, this.currentConfig?.lang)) {
+        showNotification("Urdu speech was not recognized clearly. Please try again.", true, 5000);
+        return;
+      }
 
       if (this.currentConfig && this.currentConfig.onResult) {
         this.currentConfig.onResult(speechResult);
@@ -490,6 +499,10 @@ class SpeechRecognitionManager {
 
         if (response && response.success && response.text) {
           let speechResult = response.text.replace(DASH_REPLACEMENT_REGEX, "۔");
+          if (!isExpectedSpeechScript(speechResult, selectedLang)) {
+            showNotification("Urdu speech was not recognized clearly. Please try again.", true, 5000);
+            return;
+          }
           if (this.currentConfig && this.currentConfig.onResult) {
             this.currentConfig.onResult(speechResult);
           } else {

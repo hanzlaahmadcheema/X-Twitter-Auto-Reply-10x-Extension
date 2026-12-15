@@ -3,6 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 const source = fs.readFileSync(require('node:path').join(__dirname, '../chrome-extension/contentScript.bundle.js'), 'utf8');
+const backgroundSource = fs.readFileSync(require('node:path').join(__dirname, '../chrome-extension/background.js'), 'utf8');
 function section(start, end) { return source.slice(source.indexOf(start), source.indexOf(end, source.indexOf(start))); }
 class Textarea {
   constructor(value = '') { this.value = value; this.selectionStart = this.selectionEnd = value.length; this.isConnected = true; this.tagName = 'TEXTAREA'; this.events = []; }
@@ -19,6 +20,7 @@ function harness(extra = {}) {
     document: { querySelectorAll: () => [] }, location: { pathname: '/home' },
     extractTextWithEmojis: el => el.text, ...extra });
   vm.runInContext(section('const X_EDITOR_SELECTOR', '// Utility: Find the best input target') +
+    section('function isExpectedSpeechScript', '// Speech Recognition Manager') +
     section('function getPostTextElement', 'function getReplyAccountDetails') +
     section('function findComposerToolbars', 'async function appendToneSelector'), context);
   return context;
@@ -75,6 +77,8 @@ test('microphone start, transcription callback and stop work without real record
   await manager.start(button, {lang:'ur-PK',onResult:text=>c.insertIntoEditor(editor,text)});
   assert.equal(manager.recognition.lang, 'ur-PK');
   assert.equal(button.dataset.state,'recording');
+  manager.recognition.onresult({results:[[{transcript:'Kjava, the mener leader'}]]});
+  assert.equal(editor.value, '');
   manager.recognition.onresult({results:[[{transcript:'\u06cc\u06c1 \u0635\u0631\u0641 \u0645\u0627\u0626\u06cc\u06a9 \u06a9\u0627 \u0679\u06cc\u0633\u0679 \u06c1\u06d2'}]]});
   assert.equal(editor.value,'\u06cc\u06c1 \u0635\u0631\u0641 \u0645\u0627\u0626\u06cc\u06a9 \u06a9\u0627 \u0679\u06cc\u0633\u0679 \u06c1\u06d2');
   manager.stop(); assert.equal(button.dataset.state,'idle');
@@ -96,6 +100,20 @@ test('Brave microphone uses the recorder transcription path', async () => {
   await manager.start(button, config);
   assert.equal(manager.recordingMode, 'mediaRecorder');
   assert.equal(manager.recognition, null);
+});
+
+test('Urdu dictation rejects Latin-only recognition and requests accurate Groq model', () => {
+  const c = harness();
+  assert.equal(c.isExpectedSpeechScript('Kjava, the mener leader', 'ur-PK'), false);
+  assert.equal(c.isExpectedSpeechScript('یہ درست اردو متن ہے', 'ur-PK'), true);
+  assert.equal(c.isExpectedSpeechScript('English words', 'en-US'), true);
+  const b = vm.createContext({});
+  vm.runInContext(backgroundSource.slice(backgroundSource.indexOf('function getGroqSpeechSettings'), backgroundSource.indexOf('const CONFIG')), b);
+  const urdu = b.getGroqSpeechSettings('ur-PK');
+  assert.equal(urdu.model, 'whisper-large-v3');
+  assert.equal(urdu.language, 'ur');
+  assert.match(urdu.prompt, /[\u0621-\u064A]/u);
+  assert.equal(b.getGroqSpeechSettings('en-US').model, 'whisper-large-v3-turbo');
 });
 
 test('copy text lookup supports both post layouts', () => {

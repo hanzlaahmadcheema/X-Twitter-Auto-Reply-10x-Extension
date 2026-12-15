@@ -6,6 +6,15 @@ function log(...args) {
   if (DEBUG) console.log(...args);
 }
 
+function getGroqSpeechSettings(lang) {
+  const language = lang?.split("-")[0].toLowerCase() || "";
+  return {
+    language,
+    model: language === "ur" ? "whisper-large-v3" : "whisper-large-v3-turbo",
+    prompt: language === "ur" ? "یہ اردو گفتگو ہے۔ اردو رسم الخط میں بولے گئے الفاظ لکھیں۔" : ""
+  };
+}
+
 const CONFIG = {
   DEFAULT_MODEL: "gemini-3.8-flash",
   GEMINI_BASE_URL: "https://generativelanguage.googleapis.com/v1beta/models/",
@@ -533,10 +542,10 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
           const audioBlob = new Blob([bytes], { type: cleanMime });
           const formData = new FormData();
           formData.append("file", audioBlob, "audio.webm");
-          formData.append("model", "whisper-large-v3-turbo");
-          if (message.lang) {
-            formData.append("language", message.lang.split("-")[0]);
-          }
+          const speechSettings = getGroqSpeechSettings(message.lang);
+          formData.append("model", speechSettings.model);
+          if (speechSettings.language) formData.append("language", speechSettings.language);
+          if (speechSettings.prompt) formData.append("prompt", speechSettings.prompt);
 
           const res = await fetch("https://api.groq.com/openai/v1/audio/transcriptions", {
             method: "POST",
