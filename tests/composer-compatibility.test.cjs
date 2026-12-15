@@ -1,0 +1,86 @@
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const vm = require('node:vm');
+const source = fs.readFileSync(require('node:path').join(__dirname, '../chrome-extension/contentScript.bundle.js'), 'utf8');
+function section(start, end) { return source.slice(source.indexOf(start), source.indexOf(end, source.indexOf(start))); }
+class Textarea {
+  constructor(value = '') { this.value = value; this.selectionStart = this.selectionEnd = value.length; this.isConnected = true; this.tagName = 'TEXTAREA'; this.events = []; }
+  get value() { return this.text; }
+  set value(value) { this.text = value; }
+  focus() { this.focused = true; }
+  setSelectionRange(start, end) { this.selectionStart = start; this.selectionEnd = end; }
+  dispatchEvent(event) { this.events.push(event); }
+}
+function harness(extra = {}) {
+  const context = vm.createContext({ HTMLTextAreaElement: Textarea, Event, console,
+    DataTransfer: class { setData(type, text) { this[type] = text; } },
+    ClipboardEvent: class { constructor(type, options) { this.type = type; Object.assign(this, options); } },
+    document: { querySelectorAll: () => [] }, location: { pathname: '/home' },
+    extractTextWithEmojis: el => el.text, ...extra });
+  vm.runInContext(section('const X_EDITOR_SELECTOR', '// Utility: Find the best input target') +
+    section('function getPostTextElement', 'function getReplyAccountDetails') +
+    section('function findComposerToolbars', 'async function appendToneSelector'), context);
+  return context;
+}
+test('generated text replaces the selected range and emits a bubbling input event', () => {
+  const c = harness(); const editor = new Textarea('hello old world');
+  editor.setSelectionRange(6, 9); c.insertIntoEditor(editor, 'new');
+  assert.equal(editor.value, 'hello new world');
+  assert.equal(editor.selectionStart, 9);
+  assert.equal(editor.events[0].type, 'input'); assert.equal(editor.events[0].bubbles, true);
+});
+test('legacy contenteditable receives paste and detached editors are ignored', () => {
+  const c = harness(); const editor = new Textarea(); editor.tagName = 'DIV';
+  c.insertIntoEditor(editor, 'reply');
+  assert.equal(editor.events[0].type, 'paste');
+  assert.equal(editor.events[0].clipboardData['text/plain'], 'reply');
+  editor.isConnected = false; c.insertIntoEditor(editor, 'later');
+  assert.equal(editor.events.length, 1);
+});
+test('composer lookup keeps reply insertion separate from home and custom prompt', () => {
+  const c = harness(); const home = new Textarea(); const reply = new Textarea();
+  const scope = { querySelector: selector => { assert.match(selector, /:not\(#customPrompt\)/); return reply; } };
+  c.insertIntoEditor(c.getComposerInput(scope), 'reply only');
+  assert.equal(reply.value, 'reply only'); assert.equal(home.value, '');
+});
+test('modern and legacy composers are both found without nested legacy duplication', () => {
+  const modern = { querySelector: () => ({}) };
+  const nested = { closest: () => modern }; const legacy = { closest: () => null, contains: () => false };
+  const c = harness({ document: { querySelectorAll: selector => selector === '[data-composer]' ? [modern] : [nested, legacy] } });
+  const result = c.findComposerToolbars(); assert.equal(result.length, 2);
+  assert.equal(result[0], modern); assert.equal(result[1], legacy);
+});
+test('reply dialog context includes its parent and quote, not the home feed', () => {
+  const dialog = { querySelectorAll: selector => selector.startsWith('article') ? [] : [{text:'Selected post'}, {text:'Quoted text'}] };
+  const c = harness({ document: { querySelectorAll: () => { throw Error('Read background feed'); } } });
+  assert.equal(c.getTweetThreadContext({closest: () => dialog}), 'Current Post: Selected post\n\nQuoted Post: Quoted text');
+});
+test('home generation has no arbitrary feed context', () => {
+  const c = harness(); assert.equal(c.getTweetThreadContext({closest: () => null}), '');
+});
+test('status context excludes replies below the selected post', () => {
+  const post = (path, text) => ({ querySelector: () => ({text}), querySelectorAll: () => [{pathname:path, querySelector: () => ({})}] });
+  const c = harness({ location: {pathname:'/user/status/2'}, document: {querySelectorAll: () => [post('/user/status/1','Parent'),post('/user/status/2','Current'),post('/user/status/3','Unrelated reply')]} });
+  assert.equal(c.getTweetThreadContext({closest:()=>null}), 'Parent Post: Parent\n\nCurrent Post: Current');
+});
+test('microphone start, transcription callback and stop work without real recording', async () => {
+  class Recognition { start() { this.onstart(); } stop() {} }
+  const c = harness({ window: {SpeechRecognition:Recognition}, navigator:{},
+    ICONS:{stop:'stop',microphone:'mic'}, showNotification:()=>{},
+    DASH_REPLACEMENT_REGEX:/\bDash\b/g, setTimeout, clearTimeout, clearInterval });
+  vm.runInContext(section('class SpeechRecognitionManager', 'const speechManager') + '\nglobalThis.Manager = SpeechRecognitionManager;', c);
+  const manager = new c.Manager(); const editor = new Textarea();
+  const button = {dataset:{},classList:{add(){},remove(){}}};
+  await manager.start(button, {onResult:text=>c.insertIntoEditor(editor,text)});
+  assert.equal(button.dataset.state,'recording');
+  manager.recognition.onresult({results:[[{transcript:'test dictation'}]]});
+  assert.equal(editor.value,'test dictation');
+  manager.stop(); assert.equal(button.dataset.state,'idle');
+});
+
+test('copy text lookup supports both post layouts', () => {
+  const c = harness(); const modernText = {text:'Modern post'}; const legacyText = {text:'Legacy post'};
+  assert.equal(c.getPostTextElement({querySelector: selector => selector.includes('tweetText') ? legacyText : null}), legacyText);
+  assert.equal(c.getPostTextElement({querySelector: selector => selector.includes('[lang]') ? modernText : null}), modernText);
+});

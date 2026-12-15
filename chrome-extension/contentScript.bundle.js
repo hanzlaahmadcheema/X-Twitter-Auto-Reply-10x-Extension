@@ -48,6 +48,33 @@ function log(...args) {
   if (DEBUG) console.log(...args);
 }
 
+// Support both legacy contenteditable and current textarea composers.
+const X_EDITOR_SELECTOR = '[data-testid="tweetTextarea_0"], [data-composer] textarea:not(#customPrompt)';
+
+function getComposerInput(scope) {
+  return scope?.querySelector(X_EDITOR_SELECTOR) || null;
+}
+
+function insertIntoEditor(target, text) {
+  if (!target?.isConnected) return;
+  target.focus();
+  if (target.tagName === 'TEXTAREA') {
+    const start = target.selectionStart ?? target.value.length;
+    const end = target.selectionEnd ?? start;
+    const value = target.value.slice(0, start) + text + target.value.slice(end);
+    // The native setter lets React observe and retain the new value.
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(target, value);
+    target.setSelectionRange(start + text.length, start + text.length);
+    target.dispatchEvent(new Event('input', { bubbles: true }));
+  } else {
+    const dataTransfer = new DataTransfer();
+    dataTransfer.setData('text/plain', text);
+    target.dispatchEvent(new ClipboardEvent('paste', {
+      clipboardData: dataTransfer, bubbles: true, cancelable: true
+    }));
+  }
+}
+
 // Utility: Find the best input target (Media Caption or Standard Reply)
 function getBestInputTarget() {
   const isSearchInput = (el) => {
@@ -64,6 +91,12 @@ function getBestInputTarget() {
       el.closest('[data-testid="SearchBox_Search_Input"]');
   };
 
+  const xInputs = Array.from(document.querySelectorAll(X_EDITOR_SELECTOR))
+    .filter(el => el.getClientRects().length > 0);
+  const activeInput = xInputs.find(el => el === document.activeElement);
+  const dialogInput = xInputs.find(el => el.closest('[role="dialog"]'));
+  if (activeInput || dialogInput) return activeInput || dialogInput;
+
   // 1. Check for Media Caption Input (Dialogs or Specific Test IDs)
   const mediaInput =
     document.querySelector('[data-testid="media-caption-input"] [contenteditable="true"]') ||
@@ -77,7 +110,7 @@ function getBestInputTarget() {
 
   // 2. Fallback to Standard Reply Input
   const standardInput =
-    document.querySelector('[data-testid="tweetTextarea_0"]') ||
+    xInputs[0] ||
     document.querySelector('div[contenteditable="true"][role="textbox"]') ||
     document.querySelector('footer [contenteditable="true"]');
 
@@ -568,52 +601,47 @@ window.addEventListener('pagehide', () => {
   speechManager.cleanup();
 });
 
-function getTweetContext() {
-  let tweetText = "";
-  const mainTweetElement =
-    document.querySelector('[data-testid="tweetText"]') ||
-    document.querySelector('[data-testid="tweet"]');
-  if (mainTweetElement) {
-    tweetText = mainTweetElement.innerText.trim();
-    log(tweetText);
-    return tweetText;
+function getPostTextElement(post) {
+  return post.querySelector('[data-testid="tweetText"]') ||
+    post.querySelector('[dir="auto"][lang]');
+}
+
+function getTweetThreadContext(composerScope) {
+  const dialog = composerScope?.closest('[role="dialog"]');
+  const root = dialog || document;
+  const posts = Array.from(root.querySelectorAll('article, [data-testid="tweet"]'));
+  if (dialog) {
+    return Array.from(dialog.querySelectorAll('[data-testid="tweetText"], [dir="auto"][lang]'))
+      .map(el => extractTextWithEmojis(el).trim()).filter(Boolean)
+      .map((text, index) => `${index === 0 ? 'Current Post' : 'Quoted Post'}: ${text}`).join("\n\n");
   }
-  return "";
+  // Home has no reply context. Exclude replies below the current status.
+  const statusPath = location.pathname.match(/^\/[^/]+\/status\/\d+/)?.[0];
+  if (!statusPath) return "";
+  const currentIndex = posts.findIndex(post => Array.from(post.querySelectorAll('a[href]'))
+    .some(link => link.pathname === statusPath && link.querySelector('time')));
+  if (currentIndex < 0) return "";
+  return posts.slice(Math.max(0, currentIndex - 2), currentIndex + 1)
+    .map(getPostTextElement).filter(Boolean)
+    .map(el => extractTextWithEmojis(el).trim()).filter(Boolean)
+    .map((text, index, all) => `${index === all.length - 1 ? 'Current Post' : 'Parent Post'}: ${text}`)
+    .join("\n\n");
 }
 
-function getTweetThreadContext() {
-  const threadTexts = [];
-  // Get main tweet
-  const mainTweet = getTweetContext();
-  if (mainTweet) threadTexts.push(`Current Post: ${mainTweet}`);
-
-  // Try to get parent tweets (X usually shows them in a conversation thread)
-  const conversation = document.querySelectorAll('[data-testid="tweetText"]');
-  conversation.forEach((el, index) => {
-    const text = el.innerText.trim();
-    if (text && !threadTexts.includes(`Context ${index}: ${text}`)) {
-      // Only add if it's not the main tweet (approximate check)
-      if (text !== mainTweet) {
-        threadTexts.unshift(`Parent Post ${index}: ${text}`);
-      }
-    }
-  });
-
-  return threadTexts.slice(-3).join("\n\n"); // Last 3 posts for context
-}
-
-function getReplyAccountDetails() {
-  const tweetContainer =
-    document.querySelector('[data-testid="tweet"]') ||
-    document.querySelector('[role="article"]');
+function getReplyAccountDetails(composerScope) {
+  const root = composerScope?.closest('[role="dialog"]') || document;
+  const tweetContainer = root.matches?.('[role="dialog"]') ? root :
+    root.querySelector('[data-testid="tweet"]') ||
+    root.querySelector('article, [role="article"]');
   const usernameElement = tweetContainer
     ? tweetContainer.querySelector('[class="css-146c3p1 r-dnmrzs r-1udh08x r-3s2u2q r-bcqeeo r-1ttztb7 r-qvutc0 r-1qd0xha r-a023e6 r-rjixqe r-16dba41 r-18u37iz r-1ftll1t"]')
     : null;
   const displayNameElement = tweetContainer
-    ? tweetContainer.querySelector('[data-testid="User-Name"] span')
+    ? tweetContainer.querySelector('[data-testid="User-Name"] span, [dir="auto"]:not([lang])')
     : null;
 
-  let accountUserName = usernameElement ? usernameElement.innerText.trim() : "Unknown User";
+  let accountUserName = usernameElement ? usernameElement.innerText.trim() :
+    tweetContainer?.querySelector('img[alt^="@"]')?.alt || "Unknown User";
   accountUserName = accountUserName.startsWith("@") ? accountUserName.slice(1) : accountUserName;
 
   const accountName = displayNameElement ? displayNameElement.innerText.trim() : "Unknown User";
@@ -674,29 +702,9 @@ function filterResponse(response) {
 }
 
 
-function insertReplyText(replyText) {
-  const filteredText = filterResponse(replyText);
-  const targetInput = getBestInputTarget();
-
-  if (targetInput) {
-    targetInput.focus();
-    // targetInput.value = ""; // Don't clear for speech if we want to append, but for AI generation we usually replace.
-    // However, this function is primarily used by voice recognition's final result.
-
-    const dataTransfer = new DataTransfer();
-    dataTransfer.setData("text/plain", filteredText + " ");
-
-    targetInput.dispatchEvent(
-      new ClipboardEvent("paste", {
-        clipboardData: dataTransfer,
-        bubbles: true,
-        cancelable: true,
-      })
-    );
-  }
+function insertReplyText(replyText, targetInput = getBestInputTarget()) {
+  insertIntoEditor(targetInput, filterResponse(replyText) + " ");
 }
-
-
 
 function extractTextWithEmojis(element) {
   let text = "";
@@ -719,13 +727,13 @@ function extractTextWithEmojis(element) {
 }
 
 function getTweetContextFromShareButton(shareButton) {
-  const tweetElement = shareButton.closest('[data-testid="tweet"]');
+  const tweetElement = shareButton.closest('[data-testid="tweet"], article');
   if (!tweetElement) {
     console.error("Tweet element not found!");
     return "";
   }
 
-  const mainTweetElement = tweetElement.querySelector('[data-testid="tweetText"]');
+  const mainTweetElement = getPostTextElement(tweetElement);
   if (!mainTweetElement) {
     console.error("Tweet text element not found!");
     return "";
@@ -1347,6 +1355,7 @@ document.addEventListener("click", () => {
 function getComposerScope(element) {
   if (!element) return null;
   return (
+    element.closest('[data-composer]') ||
     element.closest('[data-testid="tweetTextarea_0_Wrapper"]') ||
     element.closest('form') ||
     element.closest('[role="dialog"]') ||
@@ -1386,17 +1395,16 @@ function cleanDuplicateToneSelectors() {
 }
 
 function findComposerToolbars() {
-  // Primary: Official Twitter toolbar testid
-  const primaryToolbars = Array.from(document.querySelectorAll('[data-testid="toolBar"]'));
-  if (primaryToolbars.length > 0) {
-    return primaryToolbars.filter(tb => !primaryToolbars.some(other => other !== tb && other.contains(tb)));
-  }
-
-  // Fallback ONLY when NO data-testid="toolBar" exists anywhere in the document
-  const fallbackToolbars = Array.from(
-    document.querySelectorAll('[class="css-175oi2r r-1iusvr4 r-16y2uox r-1777fci r-1h8ys4a r-1bylmt5 r-13tjlyg r-7qyjyx r-1ftll1t"]')
-  );
-  return fallbackToolbars.filter(tb => !tb.querySelector('[data-testid="toolBar"]') && !tb.closest('[data-testid="toolBar"]'));
+  // Mount below the native controls without changing X's toolbar.
+  const modern = Array.from(document.querySelectorAll('[data-composer]'))
+    .filter(scope => getComposerInput(scope));
+  const legacyCandidates = Array.from(document.querySelectorAll('[data-testid="toolBar"]'))
+    .filter(tb => !tb.closest('[data-composer]'));
+  const legacy = legacyCandidates.filter(tb =>
+    !legacyCandidates.some(other => other !== tb && other.contains(tb)));
+  const toolbars = [...modern, ...legacy];
+  if (toolbars.length) return toolbars;
+  return Array.from(document.querySelectorAll('[class="css-175oi2r r-1iusvr4 r-16y2uox r-1777fci r-1h8ys4a r-1bylmt5 r-13tjlyg r-7qyjyx r-1ftll1t"]'));
 }
 
 async function appendToneSelector(toolbar) {
@@ -1446,6 +1454,7 @@ async function appendToneSelector(toolbar) {
 
     // Create button trigger
     const trigger = document.createElement("button");
+    trigger.type = "button";
     trigger.className = "popup-trigger-btn";
     trigger.innerHTML = `<span class="popup-trigger-text">${type[0]}</span>`; // Initial placeholder, strictly text
     trigger.title = `Select ${type}`;
@@ -1456,6 +1465,7 @@ async function appendToneSelector(toolbar) {
 
     options.forEach(opt => {
       const item = document.createElement("button");
+      item.type = "button";
       item.className = "popup-item";
       item.dataset.value = opt.id;
       item.innerHTML = `<span>${opt.label}</span>`;
@@ -1528,7 +1538,7 @@ async function appendToneSelector(toolbar) {
   container.innerHTML = `
     <textarea id="customPrompt" style="padding: 10px;" placeholder="What's on your mind? (Optional custom prompt)"></textarea>
     <div class="controls-row">
-      <button class="generate-reply-btn animate-click" datatestid="generateReplyButton">
+      <button type="button" class="generate-reply-btn animate-click" datatestid="generateReplyButton">
         Generate
       </button>
     </div>
@@ -1539,6 +1549,7 @@ async function appendToneSelector(toolbar) {
   row.prepend(lengthDrop);
 
   const micButtonEl = document.createElement("button");
+  micButtonEl.type = "button";
   micButtonEl.className = "mic-btn";
   micButtonEl.title = "Voice Input";
   micButtonEl.innerHTML = ICONS.microphone;
@@ -1580,7 +1591,8 @@ async function appendToneSelector(toolbar) {
       speechManager.start(micButton, {
         lang: selectedLang,
         interimResults: false,
-        maxAlternatives: 1
+        maxAlternatives: 1,
+        onResult: text => insertReplyText(text, getComposerInput(composerScope))
       });
     } else {
       speechManager.stop();
@@ -1591,7 +1603,7 @@ async function appendToneSelector(toolbar) {
   let spacePressCount = 0;
   let spaceTimeout;
 
-  const targetInput = getBestInputTarget();
+  const targetInput = getComposerInput(composerScope);
   if (targetInput) {
     targetInput.addEventListener("keydown", (event) => {
       if (event.code === "Space") {
@@ -1657,10 +1669,10 @@ async function appendToneSelector(toolbar) {
     const tone = toneSelect.value;
     const length = lengthSelect.value;
     const customPrompt = customPromptTextarea.value.trim();
-    const threadContext = getTweetThreadContext();
-    const { accountUserName, accountName } = getReplyAccountDetails();
+    const threadContext = getTweetThreadContext(composerScope);
+    const { accountUserName, accountName } = getReplyAccountDetails(composerScope);
 
-    const replyInput = document.querySelector('[data-testid="tweetTextarea_0"]');
+    const replyInput = getComposerInput(composerScope);
     if (replyInput) {
       replyInput.focus();
       // Clear previous if user wants, or keep it. Let's clear for a fresh start.
@@ -1703,17 +1715,7 @@ async function appendToneSelector(toolbar) {
   });
 
   function insertStreamingChunk(chunk, fullReply) {
-    const filteredFull = filterResponse(fullReply);
-    const targetInput = getBestInputTarget();
-    if (targetInput) {
-      const dataTransfer = new DataTransfer();
-      dataTransfer.setData("text/plain", filteredFull);
-      targetInput.dispatchEvent(new ClipboardEvent("paste", {
-        clipboardData: dataTransfer,
-        bubbles: true,
-        cancelable: true
-      }));
-    }
+    insertIntoEditor(getComposerInput(composerScope), filterResponse(fullReply));
   }
 
 
@@ -1824,7 +1826,7 @@ async function appendToneSelector(toolbar) {
 
 //#region Screenshot
 function insertCopyTweetButton() {
-  const shareButtons = document.querySelectorAll('[aria-label="Share post"]');
+  const shareButtons = document.querySelectorAll('[aria-label="Share post"], article [data-engagement-action="share"]');
 
   shareButtons.forEach((shareButton) => {
     const parent = shareButton.parentNode;
@@ -1832,6 +1834,9 @@ function insertCopyTweetButton() {
     if (!parent.querySelector(".copy-tweet-btn")) {
 
       const copyTweetButton = document.createElement("button");
+      copyTweetButton.type = "button";
+      copyTweetButton.title = "Copy post text";
+      copyTweetButton.setAttribute("aria-label", "Copy post text");
       copyTweetButton.className = "copy-tweet-btn";
       copyTweetButton.innerHTML = ICONS.copy;
       copyTweetButton.style.cssText = `
@@ -1843,7 +1848,11 @@ function insertCopyTweetButton() {
         margin-left: 8px;
         font-size: 14px;
       `;
-      copyTweetButton.addEventListener("click", () => copyTweetText(copyTweetButton, shareButton));
+      copyTweetButton.addEventListener("click", (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        copyTweetText(copyTweetButton, shareButton);
+      });
 
       /*
       const screenshotButton = document.createElement("button");
