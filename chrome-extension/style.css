@@ -392,7 +392,7 @@
   background-color: rgba(29, 161, 242, 0.1);
 }
 
-/* Visibility Utility */
-.hidden {
+/* Keep visibility rules inside ReplyX; X uses .hidden for responsive layout. */
+.tone-selector-container .popup-list.hidden {
   display: none !important;
 }
