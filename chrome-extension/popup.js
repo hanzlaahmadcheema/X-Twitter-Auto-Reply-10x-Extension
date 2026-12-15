@@ -60,7 +60,6 @@ document.addEventListener("DOMContentLoaded", () => {
   const mainSummaryKeyLabel = document.getElementById("mainSummaryKeyLabel");
   const customPersonaInput = document.getElementById("customPersona");
   const textLangSelect = document.getElementById("textLangSelect");
-  const speechLangSelect = document.getElementById("speechLang");
   const advToggleBtn = document.getElementById("advToggleBtn");
   const advToggleIcon = document.getElementById("advToggleIcon");
   const advContent = document.getElementById("advContent");
@@ -626,7 +625,6 @@ document.addEventListener("DOMContentLoaded", () => {
       
       customPersonaInput.value = state.customPersona || "";
       if (textLangSelect) textLangSelect.value = state.textLang || "auto";
-      if (speechLangSelect) speechLangSelect.value = state.speechLang || "ur-PK";
       
       const personalityProfileInput = document.getElementById("personalityProfile");
       const personalityLastUpdatedEl = document.getElementById("personalityLastUpdated");
@@ -785,7 +783,6 @@ Do NOT write generic praise or fluffy prose. Produce a compact, structured profi
   saveSettingsBtn.addEventListener("click", () => {
     state.customPersona = customPersonaInput.value.trim();
     if (textLangSelect) state.textLang = textLangSelect.value;
-    if (speechLangSelect) state.speechLang = speechLangSelect.value;
     
     chrome.storage.sync.set(state, () => {
       mainStatus.textContent = "Settings saved!";

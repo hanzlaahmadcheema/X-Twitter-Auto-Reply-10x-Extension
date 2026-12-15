@@ -81,6 +81,15 @@ function insertSpeechIntoComposer(text, composerScope) {
   insertIntoEditor(getComposerInput(composerScope), transcript);
 }
 
+function startUrduVoiceInput(button, composerScope) {
+  speechManager.start(button, {
+    lang: "ur-PK",
+    interimResults: false,
+    maxAlternatives: 1,
+    onResult: text => insertSpeechIntoComposer(text, composerScope)
+  });
+}
+
 // Utility: Find the best input target (Media Caption or Standard Reply)
 function getBestInputTarget() {
   const isSearchInput = (el) => {
@@ -1578,7 +1587,8 @@ async function appendToneSelector(toolbar) {
   const micButtonEl = document.createElement("button");
   micButtonEl.type = "button";
   micButtonEl.className = "mic-btn";
-  micButtonEl.title = "Voice Input";
+  micButtonEl.title = "Urdu Voice Input";
+  micButtonEl.setAttribute("aria-label", "Urdu Voice Input");
   micButtonEl.innerHTML = ICONS.microphone;
 
   const controlsRow = container.querySelector(".controls-row");
@@ -1614,13 +1624,7 @@ async function appendToneSelector(toolbar) {
   // Mic button event listener
   micButton.addEventListener("click", () => {
     if (micButton.dataset.state !== "recording") {
-      const selectedLang = storageCache.get("speechLang", "ur-PK");
-      speechManager.start(micButton, {
-        lang: selectedLang,
-        interimResults: false,
-        maxAlternatives: 1,
-        onResult: text => insertSpeechIntoComposer(text, composerScope)
-      });
+      startUrduVoiceInput(micButton, composerScope);
     } else {
       speechManager.stop();
     }

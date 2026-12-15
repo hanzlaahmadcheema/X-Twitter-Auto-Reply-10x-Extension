@@ -60,7 +60,7 @@
   border-radius: 28px;
   box-shadow: none;
   position: relative;
-  z-index: 2147483646 !important;
+  z-index: auto;
 }
 
 /* Base Select/Dropdown Styles */
@@ -107,7 +107,7 @@
 }
 
 .popup-wrapper.open {
-  z-index: 2147483647 !important;
+  z-index: 1;
 }
 
 /* Popup Trigger Button (Icon + Text) */
@@ -183,7 +183,7 @@
   background: #16181c;
   border: 1px solid rgba(255, 255, 255, 0.1);
   border-radius: 16px;
-  z-index: 2147483647 !important;
+  z-index: 1;
   min-width: 140px;
   max-height: 300px;
   overflow-y: auto;
@@ -392,7 +392,7 @@
   background-color: rgba(29, 161, 242, 0.1);
 }
 
-/* Visibility Utility */
-.hidden {
+/* Keep visibility rules inside ReplyX; X uses .hidden for responsive layout. */
+.tone-selector-container .popup-list.hidden {
   display: none !important;
 }

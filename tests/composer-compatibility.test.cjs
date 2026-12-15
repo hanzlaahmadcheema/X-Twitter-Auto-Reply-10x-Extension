@@ -199,6 +199,23 @@ test('Urdu dictation enters only the selected reply composer', () => {
   c.insertSpeechIntoComposer('   ', scope);
   assert.equal(reply.value, 'یہ میرا جواب ہے');
 });
+
+test('X microphone uses Urdu even when an older saved preference is English', () => {
+  const c = harness();
+  const editor = new Textarea();
+  const scope = {querySelector: () => editor};
+  const button = {};
+  let receivedConfig;
+  c.speechManager = {start(receivedButton, config) {
+    assert.equal(receivedButton, button);
+    receivedConfig = config;
+  }};
+  c.storageCache = {get: () => 'en-US'};
+  c.startUrduVoiceInput(button, scope);
+  assert.equal(receivedConfig.lang, 'ur-PK');
+  receivedConfig.onResult('یہ اردو عبارت ہے');
+  assert.equal(editor.value, 'یہ اردو عبارت ہے');
+});
 test('microphone stops after three seconds of calibrated silence', () => {
   let now = 0;
   let sample = 129; // quiet microphone baseline, roughly 0.008 RMS
