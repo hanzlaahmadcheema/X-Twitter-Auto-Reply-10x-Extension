@@ -72,10 +72,11 @@ test('microphone start, transcription callback and stop work without real record
   vm.runInContext(section('class SpeechRecognitionManager', 'const speechManager') + '\nglobalThis.Manager = SpeechRecognitionManager;', c);
   const manager = new c.Manager(); const editor = new Textarea();
   const button = {dataset:{},classList:{add(){},remove(){}}};
-  await manager.start(button, {onResult:text=>c.insertIntoEditor(editor,text)});
+  await manager.start(button, {lang:'ur-PK',onResult:text=>c.insertIntoEditor(editor,text)});
+  assert.equal(manager.recognition.lang, 'ur-PK');
   assert.equal(button.dataset.state,'recording');
-  manager.recognition.onresult({results:[[{transcript:'test dictation'}]]});
-  assert.equal(editor.value,'test dictation');
+  manager.recognition.onresult({results:[[{transcript:'\u06cc\u06c1 \u0635\u0631\u0641 \u0645\u0627\u0626\u06cc\u06a9 \u06a9\u0627 \u0679\u06cc\u0633\u0679 \u06c1\u06d2'}]]});
+  assert.equal(editor.value,'\u06cc\u06c1 \u0635\u0631\u0641 \u0645\u0627\u0626\u06cc\u06a9 \u06a9\u0627 \u0679\u06cc\u0633\u0679 \u06c1\u06d2');
   manager.stop(); assert.equal(button.dataset.state,'idle');
 });
 
@@ -122,4 +123,30 @@ test('unexpected port closure releases the generate control', () => {
   listeners.disconnect();
   assert.equal(c.generateButton.disabled, false);
   assert.match(c.error, /connection closed/);
+});
+test('native speech end cannot stop the AI fallback recorder', async () => {
+  class Recognition { start() { this.onstart(); } stop() {} }
+  const c = harness({ window: {SpeechRecognition:Recognition}, navigator:{},
+    ICONS:{stop:'stop',microphone:'mic'}, showNotification:()=>{}, DEBUG:false,
+    DASH_REPLACEMENT_REGEX:/\bDash\b/g, setTimeout, clearTimeout, clearInterval });
+  vm.runInContext(section('class SpeechRecognitionManager', 'const speechManager') + '\nglobalThis.Manager = SpeechRecognitionManager;', c);
+  const manager = new c.Manager();
+  const button = {dataset:{},classList:{add(){},remove(){}}};
+  const config = {lang:'ur-PK',onResult:()=>{}};
+  let recorderStops = 0;
+  manager.startMediaRecorder = async (target, options) => {
+    assert.equal(target, button);
+    assert.equal(options.lang, 'ur-PK');
+    manager.recordingMode = 'mediaRecorder';
+    manager.isRecording = true;
+    manager.mediaRecorder = {state:'recording',stop(){recorderStops++;}};
+    button.dataset.state = 'recording';
+  };
+  await manager.start(button, config);
+  const native = manager.recognition;
+  await native.onerror({error:'network'});
+  native.onend();
+  assert.equal(manager.isRecording, true);
+  assert.equal(recorderStops, 0);
+  assert.equal(button.dataset.state, 'recording');
 });

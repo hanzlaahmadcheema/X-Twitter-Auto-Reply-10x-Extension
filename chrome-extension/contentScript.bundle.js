@@ -268,6 +268,9 @@ class SpeechRecognitionManager {
     };
 
     this.recognition.onend = () => {
+      // A network failure can start MediaRecorder before native recognition ends.
+      // That late native event must not stop or reset the fallback recording.
+      if (this.recordingMode !== 'native') return;
       if (this._nativeSilenceTimer) {
         clearTimeout(this._nativeSilenceTimer);
         this._nativeSilenceTimer = null;

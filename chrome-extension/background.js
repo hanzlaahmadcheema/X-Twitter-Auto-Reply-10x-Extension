@@ -611,7 +611,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         // Neither Groq, Gemini, nor OpenAI key found
         sendResponse({
           success: false,
-          error: "Brave blocks Google's Web Speech API. Please add a free Groq or Gemini API key in extension settings for voice transcription!"
+          error: "Voice transcription needs a configured Groq, Gemini, or OpenAI API key. Open ReplyX settings and add a key for one of these providers."
         });
       } catch (err) {
         console.error("Transcribe audio error:", err);
