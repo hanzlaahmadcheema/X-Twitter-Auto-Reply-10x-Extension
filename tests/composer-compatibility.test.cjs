@@ -80,6 +80,24 @@ test('microphone start, transcription callback and stop work without real record
   manager.stop(); assert.equal(button.dataset.state,'idle');
 });
 
+test('Brave microphone uses the recorder transcription path', async () => {
+  class Recognition { constructor() { throw new Error('native speech must not start in Brave'); } }
+  const c = harness({window:{SpeechRecognition:Recognition},navigator:{brave:{isBrave:async()=>true}},
+    setTimeout,clearTimeout,clearInterval});
+  vm.runInContext(section('class SpeechRecognitionManager', 'const speechManager') + '\nglobalThis.Manager = SpeechRecognitionManager;', c);
+  const manager = new c.Manager();
+  const button = {dataset:{}};
+  const config = {lang:'ur-PK'};
+  manager.startMediaRecorder = async (receivedButton, receivedConfig) => {
+    assert.equal(receivedButton, button);
+    assert.equal(receivedConfig, config);
+    manager.recordingMode = 'mediaRecorder';
+  };
+  await manager.start(button, config);
+  assert.equal(manager.recordingMode, 'mediaRecorder');
+  assert.equal(manager.recognition, null);
+});
+
 test('copy text lookup supports both post layouts', () => {
   const c = harness(); const modernText = {text:'Modern post'}; const legacyText = {text:'Legacy post'};
   assert.equal(c.getPostTextElement({querySelector: selector => selector.includes('tweetText') ? legacyText : null}), legacyText);
