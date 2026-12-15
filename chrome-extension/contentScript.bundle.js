@@ -75,12 +75,10 @@ function insertIntoEditor(target, text) {
   }
 }
 
-function generateReplyFromSpeech(text, promptInput, generateButton) {
-  const prompt = text.trim();
-  if (!prompt || !promptInput?.isConnected || !generateButton?.isConnected || generateButton.disabled) return;
-  promptInput.value = prompt;
-  promptInput.dispatchEvent(new Event('input', { bubbles: true }));
-  generateButton.click();
+function insertSpeechIntoComposer(text, composerScope) {
+  const transcript = text.trim();
+  if (!transcript) return;
+  insertIntoEditor(getComposerInput(composerScope), transcript);
 }
 
 // Utility: Find the best input target (Media Caption or Standard Reply)
@@ -309,10 +307,10 @@ class SpeechRecognitionManager {
       this.hasSpoken = false;
       this.lastSpeechTime = Date.now();
       const startTime = Date.now();
-      let noiseFloor = null;
+      let noiseFloor = Infinity;
 
       const SILENCE_TIMEOUT = 3000; // 3 seconds of silence after speaking
-      const NO_SPEECH_TIMEOUT = 6000; // Let quiet input reach transcription too
+      const NO_SPEECH_TIMEOUT = 6000; // Discard a recording with no detected speech
       const MAX_RECORDING_TIME = 20000; // Never leave the mic recording indefinitely
 
       this.silenceCheckInterval = setInterval(() => {
@@ -334,13 +332,16 @@ class SpeechRecognitionManager {
         const now = Date.now();
 
         // Calibrate noise floor in the first 400ms
-        if (now - startTime < 400) {
-          if (rms > 0 && rms < noiseFloor) {
-            noiseFloor = Math.max(0.005, rms);
-          }
+        if (now - startTime < 400 && rms > 0 && rms < 0.02) {
+          noiseFloor = Math.min(noiseFloor, rms);
         }
 
-        const speechThreshold = Math.max(0.018, noiseFloor * 1.8);
+        const speechThreshold = Math.max(0.01, (Number.isFinite(noiseFloor) ? noiseFloor : 0.005) * 1.8);
+
+        if (now - startTime >= MAX_RECORDING_TIME) {
+          this.stop();
+          return;
+        }
 
         if (rms >= speechThreshold) {
           this.hasSpoken = true;
@@ -358,9 +359,8 @@ class SpeechRecognitionManager {
             const elapsedSinceStart = now - startTime;
             if (elapsedSinceStart >= NO_SPEECH_TIMEOUT) {
               if (DEBUG) log(`[Silence Detection] No speech detected after ${elapsedSinceStart}ms.`);
-              // Quiet microphones may never cross the energy threshold. Send
-              // the captured audio for transcription instead of discarding it.
-              this.stop();
+              // Do not transcribe silence: speech models can hallucinate words.
+              this.stop(true);
             }
           }
         }
@@ -1606,7 +1606,7 @@ async function appendToneSelector(toolbar) {
         lang: selectedLang,
         interimResults: false,
         maxAlternatives: 1,
-        onResult: text => generateReplyFromSpeech(text, customPromptTextarea, generateButton)
+        onResult: text => insertSpeechIntoComposer(text, composerScope)
       });
     } else {
       speechManager.stop();

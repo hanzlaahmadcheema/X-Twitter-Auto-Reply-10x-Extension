@@ -151,19 +151,17 @@ test('native speech end cannot stop the AI fallback recorder', async () => {
   assert.equal(button.dataset.state, 'recording');
 });
 
-test('Urdu dictation fills the prompt and starts generation once', () => {
+test('Urdu dictation enters only the selected reply composer', () => {
   const c = harness();
-  vm.runInContext(section('function generateReplyFromSpeech', '// Utility: Find the best input target'), c);
-  const prompt = {value:'',isConnected:true,events:[],dispatchEvent(event){this.events.push(event)}};
-  const button = {isConnected:true,disabled:false,clicks:0,click(){this.clicks++}};
-  c.generateReplyFromSpeech('  یہ میرا جواب ہے  ', prompt, button);
-  assert.equal(prompt.value, 'یہ میرا جواب ہے');
-  assert.equal(prompt.events[0].type, 'input');
-  assert.equal(button.clicks, 1);
-  c.generateReplyFromSpeech('   ', prompt, button);
-  button.disabled = true;
-  c.generateReplyFromSpeech('دوبارہ', prompt, button);
-  assert.equal(button.clicks, 1);
+  const reply = new Textarea();
+  const prompt = new Textarea();
+  const scope = {querySelector: () => reply};
+  c.insertSpeechIntoComposer('  یہ میرا جواب ہے  ', scope);
+  assert.equal(reply.value, 'یہ میرا جواب ہے');
+  assert.equal(reply.events[0].type, 'input');
+  assert.equal(prompt.value, '');
+  c.insertSpeechIntoComposer('   ', scope);
+  assert.equal(reply.value, 'یہ میرا جواب ہے');
 });
 test('microphone stops after three seconds of calibrated silence', () => {
   let now = 0;
@@ -188,4 +186,26 @@ test('microphone stops after three seconds of calibrated silence', () => {
   now = 1000; sample = 129; tick();
   now = 4000; tick(); // three seconds of quiet
   assert.equal(stops, 1);
+});
+
+test('silent recording is discarded without transcription', () => {
+  let now = 0;
+  let tick;
+  class AudioContext {
+    state = 'running';
+    createMediaStreamSource() { return {connect(){}}; }
+    createAnalyser() { return {fftSize:512, getByteTimeDomainData(data){data.fill(128)}}; }
+    close() { this.state = 'closed'; }
+  }
+  const c = harness({window:{AudioContext},Date:{now:()=>now},setInterval:fn=>{tick=fn;return 1},clearInterval:()=>{},console,DEBUG:false});
+  vm.runInContext(section('class SpeechRecognitionManager', 'const speechManager') + '\nglobalThis.Manager = SpeechRecognitionManager;', c);
+  const manager = new c.Manager();
+  manager.audioStream = {};
+  manager.isRecording = true;
+  let aborted;
+  manager.stop = value => {aborted=value;manager.isRecording=false};
+  manager._startSilenceDetection();
+  tick();
+  now = 6000; tick();
+  assert.equal(aborted, true);
 });
