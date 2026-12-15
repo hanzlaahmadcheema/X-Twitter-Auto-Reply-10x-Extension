@@ -150,3 +150,42 @@ test('native speech end cannot stop the AI fallback recorder', async () => {
   assert.equal(recorderStops, 0);
   assert.equal(button.dataset.state, 'recording');
 });
+
+test('Urdu dictation fills the prompt and starts generation once', () => {
+  const c = harness();
+  vm.runInContext(section('function generateReplyFromSpeech', '// Utility: Find the best input target'), c);
+  const prompt = {value:'',isConnected:true,events:[],dispatchEvent(event){this.events.push(event)}};
+  const button = {isConnected:true,disabled:false,clicks:0,click(){this.clicks++}};
+  c.generateReplyFromSpeech('  یہ میرا جواب ہے  ', prompt, button);
+  assert.equal(prompt.value, 'یہ میرا جواب ہے');
+  assert.equal(prompt.events[0].type, 'input');
+  assert.equal(button.clicks, 1);
+  c.generateReplyFromSpeech('   ', prompt, button);
+  button.disabled = true;
+  c.generateReplyFromSpeech('دوبارہ', prompt, button);
+  assert.equal(button.clicks, 1);
+});
+test('microphone stops after three seconds of calibrated silence', () => {
+  let now = 0;
+  let sample = 129; // quiet microphone baseline, roughly 0.008 RMS
+  let tick;
+  class AudioContext {
+    state = 'running';
+    createMediaStreamSource() { return {connect(){}}; }
+    createAnalyser() { return {fftSize:512, getByteTimeDomainData(data){data.fill(sample)}}; }
+    close() { this.state = 'closed'; }
+  }
+  const c = harness({window:{AudioContext},Date:{now:()=>now},setInterval:fn=>{tick=fn;return 1},clearInterval:()=>{},console,DEBUG:false});
+  vm.runInContext(section('class SpeechRecognitionManager', 'const speechManager') + '\nglobalThis.Manager = SpeechRecognitionManager;', c);
+  const manager = new c.Manager();
+  manager.audioStream = {};
+  manager.isRecording = true;
+  let stops = 0;
+  manager.stop = () => {stops++;manager.isRecording=false};
+  manager._startSilenceDetection();
+  tick(); // establish background level
+  now = 500; sample = 135; tick(); // speech
+  now = 1000; sample = 129; tick();
+  now = 4000; tick(); // three seconds of quiet
+  assert.equal(stops, 1);
+});

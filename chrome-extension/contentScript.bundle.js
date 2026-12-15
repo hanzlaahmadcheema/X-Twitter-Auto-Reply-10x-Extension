@@ -75,6 +75,14 @@ function insertIntoEditor(target, text) {
   }
 }
 
+function generateReplyFromSpeech(text, promptInput, generateButton) {
+  const prompt = text.trim();
+  if (!prompt || !promptInput?.isConnected || !generateButton?.isConnected || generateButton.disabled) return;
+  promptInput.value = prompt;
+  promptInput.dispatchEvent(new Event('input', { bubbles: true }));
+  generateButton.click();
+}
+
 // Utility: Find the best input target (Media Caption or Standard Reply)
 function getBestInputTarget() {
   const isSearchInput = (el) => {
@@ -301,10 +309,11 @@ class SpeechRecognitionManager {
       this.hasSpoken = false;
       this.lastSpeechTime = Date.now();
       const startTime = Date.now();
-      let noiseFloor = 0.01;
+      let noiseFloor = null;
 
       const SILENCE_TIMEOUT = 3000; // 3 seconds of silence after speaking
-      const NO_SPEECH_TIMEOUT = 6000; // 6 seconds if user never spoke at all
+      const NO_SPEECH_TIMEOUT = 6000; // Let quiet input reach transcription too
+      const MAX_RECORDING_TIME = 20000; // Never leave the mic recording indefinitely
 
       this.silenceCheckInterval = setInterval(() => {
         if (!this.isRecording || !this.audioAnalyser) {
@@ -349,7 +358,9 @@ class SpeechRecognitionManager {
             const elapsedSinceStart = now - startTime;
             if (elapsedSinceStart >= NO_SPEECH_TIMEOUT) {
               if (DEBUG) log(`[Silence Detection] No speech detected after ${elapsedSinceStart}ms.`);
-              this.stop(true); // abort due to no speech
+              // Quiet microphones may never cross the energy threshold. Send
+              // the captured audio for transcription instead of discarding it.
+              this.stop();
             }
           }
         }
@@ -1595,7 +1606,7 @@ async function appendToneSelector(toolbar) {
         lang: selectedLang,
         interimResults: false,
         maxAlternatives: 1,
-        onResult: text => insertReplyText(text, getComposerInput(composerScope))
+        onResult: text => generateReplyFromSpeech(text, customPromptTextarea, generateButton)
       });
     } else {
       speechManager.stop();
